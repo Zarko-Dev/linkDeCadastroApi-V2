@@ -1,0 +1,1090 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/core-client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CORE_DATABASE_URL")
+}
+
+model User {
+  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                  String               @unique(map: "users_email_unique") @db.VarChar(255)
+  passwordHash           String?              @db.VarChar(255)
+  name                   String               @db.VarChar(255)
+  fullName               String?              @db.VarChar(255)
+  phone                  String?              @db.VarChar(255)
+  cpf                    String?              @unique(map: "users_cpf_unique") @db.VarChar(255)
+  birthDate              DateTime?            @db.Timestamptz(6)
+  participantType        ParticipantType?
+  schoolOrUniversity     String?              @db.VarChar(255)
+  hectares               Float?               @db.Real
+  waterArea              Float?               @db.Real
+  ponds                  Int?
+  state                  String?              @db.VarChar(255)
+  city                   String?              @db.VarChar(255)
+  role                   UserRole             @default(USER)
+  avatar                 String?              @db.VarChar(255)
+  bio                    String?
+  needsProfileCompletion Boolean              @default(false)
+  isActive               Boolean              @default(true)
+  createdAt              DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  agents                 Agent[]
+  automationRunsStarted  AutomationRun[]      @relation("AutomationRunStarter")
+  automations            Automation[]
+  comments               Comment[]
+  createdCourses         Course[]             @relation("CourseCreator")
+  createdFormVersions    FormVersion[]        @relation("FormVersionCreator")
+  crmContactPipelines    CrmContactPipeline[] @relation("CrmPipelineUserContact")
+  ownedCrmPipelines      CrmContactPipeline[] @relation("CrmPipelineOwner")
+  enrollments            Enrollment[]
+  createdEvents          Event[]              @relation("EventCreator")
+  formSubmissions        FormSubmission[]     @relation("FormSubmissionUser")
+  forms                  Form[]
+  integrationConnections IntegrationConnection[]
+  lessonProgress         LessonProgress[]
+  notifications          Notification[]
+  registrations          Registration[]
+  serviceCatalogs        ServiceCatalog[]
+  startedAgentRuns       AgentRun[]           @relation("AgentRunStarter")
+
+  @@index([participantType], map: "users_participanttype_index")
+  @@index([role], map: "users_role_index")
+  @@index([state, city], map: "users_state_city_index")
+  @@map("users")
+}
+
+model Event {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title              String              @db.VarChar(255)
+  description        String
+  bannerUrl          String?             @db.VarChar(255)
+  linkId             String              @unique(map: "events_linkid_unique") @db.VarChar(255)
+  slug               String?             @unique(map: "events_slug_unique") @db.VarChar(255)
+  status             EventStatus         @default(ACTIVE)
+  maxRegistrations   Int?
+  createdById        String              @db.Uuid
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  creator            User                @relation("EventCreator", fields: [createdById], references: [id], onUpdate: NoAction, map: "events_createdbyid_foreign")
+  forms              Form[]
+  municipalityLimits MunicipalityLimit[]
+  registrations      Registration[]
+
+  @@index([createdById, status], map: "events_createdbyid_status_index")
+  @@index([status, createdAt], map: "events_status_createdat_index")
+  @@map("events")
+}
+
+model MunicipalityLimit {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId       String              @db.Uuid
+  municipality  String              @db.VarChar(255)
+  state         String              @db.VarChar(255)
+  defaultLimit  Int                 @default(20)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  classes       MunicipalityClass[]
+  event         Event               @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "municipality_limits_eventid_foreign")
+  registrations Registration[]
+
+  @@unique([eventId, municipality, state], map: "municipality_limits_eventid_municipality_state_unique")
+  @@index([state, municipality], map: "municipality_limits_state_municipality_index")
+  @@map("municipality_limits")
+}
+
+model MunicipalityClass {
+  id                  String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  municipalityLimitId String                  @db.Uuid
+  classNumber         Int
+  limit               Int
+  currentCount        Int                     @default(0)
+  status              MunicipalityClassStatus @default(ACTIVE)
+  createdAt           DateTime                @default(now()) @db.Timestamptz(6)
+  closedAt            DateTime?               @db.Timestamptz(6)
+  updatedAt           DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  municipalityLimit   MunicipalityLimit       @relation(fields: [municipalityLimitId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "municipality_classes_municipalitylimitid_foreign")
+  registrations       Registration[]
+
+  @@unique([municipalityLimitId, classNumber], map: "municipality_classes_municipalitylimitid_classnumber_unique")
+  @@index([status, createdAt], map: "municipality_classes_status_createdat_index")
+  @@map("municipality_classes")
+}
+
+model Registration {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId             String               @db.Uuid
+  userId              String?              @db.Uuid
+  municipalityId      String?              @db.Uuid
+  municipalityClassId String?              @db.Uuid
+  batchNumber         Int                  @default(1)
+  name                String               @db.VarChar(255)
+  cpf                 String               @db.VarChar(255)
+  phone               String               @db.VarChar(255)
+  email               String               @db.VarChar(255)
+  cep                 String               @db.VarChar(255)
+  locality            String               @db.VarChar(255)
+  city                String               @db.VarChar(255)
+  state               String               @db.VarChar(255)
+  participantType     ParticipantType
+  otherType           String?              @db.VarChar(255)
+  pondCount           Int?
+  waterArea           Float?               @db.Real
+  status              RegistrationStatus   @default(PENDING)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  crmPipelines        CrmContactPipeline[] @relation("CrmPipelineGuestRegistration")
+  event               Event                @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "registrations_eventid_foreign")
+  municipalityClass   MunicipalityClass?   @relation(fields: [municipalityClassId], references: [id], onUpdate: NoAction, map: "registrations_municipalityclassid_foreign")
+  municipality        MunicipalityLimit?   @relation(fields: [municipalityId], references: [id], onUpdate: NoAction, map: "registrations_municipalityid_foreign")
+  user                User?                @relation(fields: [userId], references: [id], onUpdate: NoAction, map: "registrations_userid_foreign")
+
+  @@unique([eventId, cpf], map: "registrations_eventid_cpf_unique")
+  @@index([eventId, createdAt], map: "registrations_eventid_createdat_index")
+  @@index([state, city], map: "registrations_state_city_index")
+  @@index([status], map: "registrations_status_index")
+  @@map("registrations")
+}
+
+model Course {
+  id                       String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title                    String              @db.VarChar(255)
+  description              String?
+  bannerUrl                String?             @db.VarChar(255)
+  status                   CourseStatus        @default(DRAFT)
+  type                     CourseType          @default(ONLINE)
+  maxEnrollments           Int?
+  waitlistLimit            Int                 @default(0)
+  waitlistEnabled          Boolean             @default(false)
+  regionRestrictionEnabled Boolean             @default(false)
+  allowAllRegions          Boolean             @default(true)
+  defaultRegionLimit       Int?
+  startDate                DateTime?           @db.Timestamptz(6)
+  endDate                  DateTime?           @db.Timestamptz(6)
+  slug                     String?             @unique(map: "courses_slug_unique") @db.VarChar(255)
+  createdById              String              @db.Uuid
+  createdAt                DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  classes                  CourseClass[]
+  regionQuotas             CourseRegionQuota[]
+  creator                  User                @relation("CourseCreator", fields: [createdById], references: [id], onUpdate: NoAction, map: "courses_createdbyid_foreign")
+  enrollments              Enrollment[]
+  lessons                  Lesson[]
+
+  @@index([createdById, status], map: "courses_createdbyid_status_index")
+  @@index([status, startDate, endDate], map: "courses_status_startdate_enddate_index")
+  @@map("courses")
+}
+
+model Lesson {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId    String           @db.Uuid
+  title       String           @db.VarChar(255)
+  description String?
+  videoUrl    String?          @db.VarChar(255)
+  bannerUrl   String?          @db.VarChar(255)
+  duration    String?          @db.VarChar(255)
+  order       Int
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime         @default(now()) @updatedAt @db.Timestamptz(6)
+  comments    Comment[]
+  progress    LessonProgress[]
+  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "lessons_courseid_foreign")
+
+  @@unique([courseId, order], map: "lessons_courseid_order_unique")
+  @@index([courseId, createdAt], map: "lessons_courseid_createdat_index")
+  @@map("lessons")
+}
+
+model Enrollment {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String             @db.Uuid
+  courseId           String             @db.Uuid
+  courseClassId      String?            @db.Uuid
+  progress           Int                @default(0)
+  completedAt        DateTime?          @db.Timestamptz(6)
+  status             EnrollmentStatus   @default(CONFIRMED)
+  waitlistPosition   Int?
+  regionQuotaId      String?            @db.Uuid
+  eligibilityReason  String?
+  whatsappNumber     String?            @db.VarChar(255)
+  cpf                String?            @db.VarChar(255)
+  birthDate          DateTime?          @db.Timestamptz(6)
+  participantType    ParticipantType?
+  schoolOrUniversity String?            @db.VarChar(255)
+  hectares           Float?             @db.Real
+  waterArea          Float?             @db.Real
+  ponds              Int?
+  state              String?            @db.VarChar(255)
+  city               String?            @db.VarChar(255)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  courseClass        CourseClass?       @relation(fields: [courseClassId], references: [id], onUpdate: NoAction, map: "enrollments_courseclassid_foreign")
+  course             Course             @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "enrollments_courseid_foreign")
+  regionQuota        CourseRegionQuota? @relation(fields: [regionQuotaId], references: [id], onUpdate: NoAction, map: "enrollments_regionquotaid_foreign")
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "enrollments_userid_foreign")
+
+  @@unique([userId, courseId], map: "enrollments_userid_courseid_unique")
+  @@index([courseClassId], map: "enrollments_courseclassid_index")
+  @@index([courseId, status], map: "enrollments_courseid_status_index")
+  @@index([regionQuotaId], map: "enrollments_regionquotaid_index")
+  @@index([state, city], map: "enrollments_state_city_index")
+  @@map("enrollments")
+}
+
+model CourseRegionQuota {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId      String       @db.Uuid
+  state         String       @db.VarChar(255)
+  city          String?      @db.VarChar(255)
+  limit         Int
+  waitlistLimit Int          @default(0)
+  currentCount  Int          @default(0)
+  waitlistCount Int          @default(0)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  course        Course       @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "course_region_quotas_courseid_foreign")
+  enrollments   Enrollment[]
+
+  @@unique([courseId, state, city], map: "course_region_quotas_courseid_state_city_unique")
+  @@index([state, city], map: "course_region_quotas_state_city_index")
+  @@map("course_region_quotas")
+}
+
+model CourseClass {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId     String            @db.Uuid
+  classNumber  Int
+  limit        Int
+  currentCount Int               @default(0)
+  status       CourseClassStatus @default(ACTIVE)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(6)
+  closedAt     DateTime?         @db.Timestamptz(6)
+  updatedAt    DateTime          @default(now()) @updatedAt @db.Timestamptz(6)
+  course       Course            @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "course_classes_courseid_foreign")
+  enrollments  Enrollment[]
+
+  @@unique([courseId, classNumber], map: "course_classes_courseid_classnumber_unique")
+  @@index([status, createdAt], map: "course_classes_status_createdat_index")
+  @@map("course_classes")
+}
+
+model LessonProgress {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @db.Uuid
+  lessonId    String    @db.Uuid
+  completed   Boolean   @default(false)
+  watchedTime Int       @default(0)
+  completedAt DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  lesson      Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "lesson_progress_lessonid_foreign")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "lesson_progress_userid_foreign")
+
+  @@unique([userId, lessonId], map: "lesson_progress_userid_lessonid_unique")
+  @@index([lessonId], map: "lesson_progress_lessonid_index")
+  @@map("lesson_progress")
+}
+
+model Comment {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @db.Uuid
+  lessonId  String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "comments_lessonid_foreign")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "comments_userid_foreign")
+
+  @@index([lessonId, createdAt], map: "comments_lessonid_createdat_index")
+  @@map("comments")
+}
+
+model Notification {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String             @db.Uuid
+  type      NotificationType
+  title     String             @db.VarChar(255)
+  message   String
+  link      String?            @db.VarChar(255)
+  status    NotificationStatus @default(UNREAD)
+  createdAt DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "notifications_userid_foreign")
+
+  @@index([userId, status, createdAt], map: "notifications_userid_status_createdat_index")
+  @@map("notifications")
+}
+
+model CrmContactPipeline {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId         String         @db.Uuid
+  contactUserId       String?        @db.Uuid
+  guestRegistrationId String?        @db.Uuid
+  contactType         CrmContactType
+  contactKey          String         @db.VarChar(255)
+  email               String?        @db.VarChar(255)
+  phone               String?        @db.VarChar(255)
+  stage               CrmStage       @default(NOVO_LEAD)
+  createdAt           DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
+  appointments        Appointment[]
+  contactUser         User?          @relation("CrmPipelineUserContact", fields: [contactUserId], references: [id], onUpdate: NoAction, map: "crm_contact_pipelines_contactuserid_foreign")
+  formSubmissions     FormSubmission[]
+  guestRegistration   Registration?  @relation("CrmPipelineGuestRegistration", fields: [guestRegistrationId], references: [id], onUpdate: NoAction, map: "crm_contact_pipelines_guestregistrationid_foreign")
+  owner               User           @relation("CrmPipelineOwner", fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "crm_contact_pipelines_owneruserid_foreign")
+
+  @@unique([ownerUserId, contactKey], map: "crm_contact_pipelines_owneruserid_contactkey_unique")
+  @@index([contactType, updatedAt], map: "crm_contact_pipelines_contacttype_updatedat_index")
+  @@index([ownerUserId, stage], map: "crm_contact_pipelines_owneruserid_stage_index")
+  @@map("crm_contact_pipelines")
+}
+
+model Form {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId      String             @db.Uuid
+  eventId          String?            @db.Uuid
+  serviceCatalogId String?            @db.Uuid
+  name             String             @db.VarChar(255)
+  slug             String?            @unique(map: "forms_slug_unique") @db.VarChar(255)
+  title            String             @db.VarChar(255)
+  description      String?
+  status           FormStatus         @default(DRAFT)
+  category         FormCategory       @default(GENERIC)
+  submissionMode   FormSubmissionMode @default(GENERIC)
+  schemaVersion    Int                @default(1)
+  builderSchema    Json               @db.JsonB
+  settings         Json?              @db.JsonB
+  successMessage   String?
+  createdAt        DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  appointments     Appointment[]
+  automations      Automation[]
+  event            Event?             @relation(fields: [eventId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "forms_eventid_foreign")
+  fields           FormField[]
+  fieldConditions  FormFieldCondition[]
+  owner            User               @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "forms_owneruserid_foreign")
+  publications     FormPublication[]
+  serviceCatalog   ServiceCatalog?    @relation(fields: [serviceCatalogId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "forms_servicecatalogid_foreign")
+  submissions      FormSubmission[]
+  versions         FormVersion[]
+
+  @@index([ownerUserId, status, updatedAt], map: "forms_owneruserid_status_updatedat_index")
+  @@index([category, submissionMode], map: "forms_category_submissionmode_index")
+  @@map("forms")
+}
+
+model FormVersion {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId         String            @db.Uuid
+  versionNumber  Int
+  schemaSnapshot Json              @db.JsonB
+  publishedAt    DateTime?         @db.Timestamptz(6)
+  createdById    String?           @db.Uuid
+  createdAt      DateTime          @default(now()) @db.Timestamptz(6)
+  createdBy      User?             @relation("FormVersionCreator", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "form_versions_createdbyid_foreign")
+  form           Form              @relation(fields: [formId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_versions_formid_foreign")
+  publications   FormPublication[]
+
+  @@unique([formId, versionNumber], map: "form_versions_formid_versionnumber_unique")
+  @@index([publishedAt], map: "form_versions_publishedat_index")
+  @@map("form_versions")
+}
+
+model FormPublication {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId      String             @db.Uuid
+  versionId   String?            @db.Uuid
+  channel     PublicationChannel @default(LINK)
+  publicSlug  String             @unique(map: "form_publications_publicslug_unique") @db.VarChar(255)
+  title       String?            @db.VarChar(255)
+  isActive    Boolean            @default(true)
+  startsAt    DateTime?          @db.Timestamptz(6)
+  endsAt      DateTime?          @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  form        Form               @relation(fields: [formId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_publications_formid_foreign")
+  submissions FormSubmission[]
+  version     FormVersion?       @relation(fields: [versionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "form_publications_versionid_foreign")
+
+  @@index([isActive, startsAt, endsAt], map: "form_publications_isactive_startsat_endsat_index")
+  @@map("form_publications")
+}
+
+model FormField {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId           String               @db.Uuid
+  key              String               @db.VarChar(255)
+  label            String               @db.VarChar(255)
+  type             FormFieldType
+  placeholder      String?
+  helpText         String?
+  required         Boolean              @default(false)
+  order            Int
+  width            FormFieldWidth       @default(FULL)
+  options          Json?                @db.JsonB
+  settings         Json?                @db.JsonB
+  defaultValue     Json?                @db.JsonB
+  createdAt        DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  conditionsSource FormFieldCondition[] @relation("FormFieldConditionSource")
+  conditionsTarget FormFieldCondition[] @relation("FormFieldConditionTarget")
+  form             Form                 @relation(fields: [formId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_fields_formid_foreign")
+  submissionValues FormSubmissionValue[]
+
+  @@unique([formId, key], map: "form_fields_formid_key_unique")
+  @@unique([formId, order], map: "form_fields_formid_order_unique")
+  @@index([type], map: "form_fields_type_index")
+  @@map("form_fields")
+}
+
+model FormFieldCondition {
+  id            String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId        String                  @db.Uuid
+  sourceFieldId String                  @db.Uuid
+  targetFieldId String                  @db.Uuid
+  groupKey      String?                 @db.VarChar(255)
+  operator      FormConditionOperator
+  expectedValue Json                    @db.JsonB
+  combinator    FormConditionCombinator @default(AND)
+  action        FormConditionAction     @default(SHOW)
+  createdAt     DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  form          Form                    @relation(fields: [formId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_field_conditions_formid_foreign")
+  sourceField   FormField               @relation("FormFieldConditionSource", fields: [sourceFieldId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_field_conditions_sourcefieldid_foreign")
+  targetField   FormField               @relation("FormFieldConditionTarget", fields: [targetFieldId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_field_conditions_targetfieldid_foreign")
+
+  @@index([targetFieldId], map: "form_field_conditions_targetfieldid_index")
+  @@index([sourceFieldId], map: "form_field_conditions_sourcefieldid_index")
+  @@map("form_field_conditions")
+}
+
+model FormSubmission {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId               String               @db.Uuid
+  publicationId        String?              @db.Uuid
+  submittedById        String?              @db.Uuid
+  crmContactPipelineId String?              @db.Uuid
+  status               FormSubmissionStatus @default(RECEIVED)
+  channel              SubmissionChannel    @default(WEB)
+  leadName             String?              @db.VarChar(255)
+  email                String?              @db.VarChar(255)
+  phone                String?              @db.VarChar(255)
+  originSource         String?              @db.VarChar(255)
+  utmData              Json?                @db.JsonB
+  snapshot             Json                 @db.JsonB
+  submittedAt          DateTime             @default(now()) @db.Timestamptz(6)
+  appointments         Appointment[]
+  automationRuns       AutomationRun[]
+  crmContactPipeline   CrmContactPipeline?  @relation(fields: [crmContactPipelineId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "form_submissions_crmcontactpipelineid_foreign")
+  form                 Form                 @relation(fields: [formId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_submissions_formid_foreign")
+  publication          FormPublication?     @relation(fields: [publicationId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "form_submissions_publicationid_foreign")
+  submittedBy          User?                @relation("FormSubmissionUser", fields: [submittedById], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "form_submissions_submittedbyid_foreign")
+  values               FormSubmissionValue[]
+
+  @@index([formId, submittedAt], map: "form_submissions_formid_submittedat_index")
+  @@index([status], map: "form_submissions_status_index")
+  @@index([phone, email], map: "form_submissions_phone_email_index")
+  @@map("form_submissions")
+}
+
+model FormSubmissionValue {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submissionId String        @db.Uuid
+  fieldId     String         @db.Uuid
+  fieldKey    String         @db.VarChar(255)
+  label       String         @db.VarChar(255)
+  value       Json           @db.JsonB
+  searchValue String?        @db.VarChar(255)
+  field       FormField      @relation(fields: [fieldId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_submission_values_fieldid_foreign")
+  submission  FormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "form_submission_values_submissionid_foreign")
+
+  @@unique([submissionId, fieldId], map: "form_submission_values_submissionid_fieldid_unique")
+  @@index([fieldKey, searchValue], map: "form_submission_values_fieldkey_searchvalue_index")
+  @@map("form_submission_values")
+}
+
+model ServiceCatalog {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId       String               @db.Uuid
+  name              String               @db.VarChar(255)
+  description       String?
+  timezone          String               @default("America/Sao_Paulo") @db.VarChar(255)
+  status            ServiceCatalogStatus @default(ACTIVE)
+  settings          Json?                @db.JsonB
+  createdAt         DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  appointments      Appointment[]
+  availabilityRules AvailabilityRule[]
+  forms             Form[]
+  items             ServiceItem[]
+  owner             User                 @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "service_catalogs_owneruserid_foreign")
+
+  @@index([ownerUserId, status], map: "service_catalogs_owneruserid_status_index")
+  @@map("service_catalogs")
+}
+
+model ServiceItem {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogId         String           @db.Uuid
+  name              String           @db.VarChar(255)
+  description       String?
+  durationMinutes   Int
+  priceCents        Int?
+  color             String?          @db.VarChar(255)
+  isActive          Boolean          @default(true)
+  metadata          Json?            @db.JsonB
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @default(now()) @updatedAt @db.Timestamptz(6)
+  appointments      Appointment[]
+  availabilityRules AvailabilityRule[]
+  catalog           ServiceCatalog   @relation(fields: [catalogId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "service_items_catalogid_foreign")
+
+  @@index([catalogId, isActive], map: "service_items_catalogid_isactive_index")
+  @@map("service_items")
+}
+
+model AvailabilityRule {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogId           String         @db.Uuid
+  serviceItemId       String?        @db.Uuid
+  weekday             Int
+  startTime           String         @db.VarChar(255)
+  endTime             String         @db.VarChar(255)
+  slotIntervalMinutes Int            @default(30)
+  capacity            Int            @default(1)
+  timezone            String?        @db.VarChar(255)
+  isActive            Boolean        @default(true)
+  exceptions          Json?          @db.JsonB
+  createdAt           DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
+  catalog             ServiceCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "availability_rules_catalogid_foreign")
+  serviceItem         ServiceItem?   @relation(fields: [serviceItemId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "availability_rules_serviceitemid_foreign")
+
+  @@index([catalogId, weekday, isActive], map: "availability_rules_catalogid_weekday_isactive_index")
+  @@map("availability_rules")
+}
+
+model Appointment {
+  id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogId            String              @db.Uuid
+  serviceItemId        String?             @db.Uuid
+  formId               String?             @db.Uuid
+  submissionId         String?             @db.Uuid
+  crmContactPipelineId String?             @db.Uuid
+  name                 String              @db.VarChar(255)
+  email                String?             @db.VarChar(255)
+  phone                String              @db.VarChar(255)
+  notes                String?
+  status               AppointmentStatus   @default(REQUESTED)
+  source               AppointmentSource   @default(FORM)
+  scheduledStart       DateTime            @db.Timestamptz(6)
+  scheduledEnd         DateTime            @db.Timestamptz(6)
+  timezone             String?             @db.VarChar(255)
+  metadata             Json?               @db.JsonB
+  createdAt            DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  automationRuns       AutomationRun[]
+  catalog              ServiceCatalog      @relation(fields: [catalogId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "appointments_catalogid_foreign")
+  crmContactPipeline   CrmContactPipeline? @relation(fields: [crmContactPipelineId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "appointments_crmcontactpipelineid_foreign")
+  form                 Form?               @relation(fields: [formId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "appointments_formid_foreign")
+  serviceItem          ServiceItem?        @relation(fields: [serviceItemId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "appointments_serviceitemid_foreign")
+  submission           FormSubmission?     @relation(fields: [submissionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "appointments_submissionid_foreign")
+
+  @@index([catalogId, status, scheduledStart], map: "appointments_catalogid_status_scheduledstart_index")
+  @@index([phone], map: "appointments_phone_index")
+  @@map("appointments")
+}
+
+model Agent {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId    String       @db.Uuid
+  name           String       @db.VarChar(255)
+  slug           String?      @unique(map: "agents_slug_unique") @db.VarChar(255)
+  description    String?
+  status         AgentStatus  @default(DRAFT)
+  mode           AgentMode    @default(COPILOT)
+  channel        AgentChannel @default(INTERNAL)
+  instructions   Json         @db.JsonB
+  memoryConfig   Json?        @db.JsonB
+  toolsConfig    Json?        @db.JsonB
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  actionBindings AutomationAction[]
+  automations    Automation[]
+  owner          User         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "agents_owneruserid_foreign")
+  runs           AgentRun[]
+  tools          AgentTool[]
+
+  @@index([ownerUserId, status], map: "agents_owneruserid_status_index")
+  @@index([mode, channel], map: "agents_mode_channel_index")
+  @@map("agents")
+}
+
+model AgentTool {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  agentId   String        @db.Uuid
+  key       String        @db.VarChar(255)
+  name      String        @db.VarChar(255)
+  type      AgentToolType
+  config    Json          @db.JsonB
+  isEnabled Boolean       @default(true)
+  createdAt DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime      @default(now()) @updatedAt @db.Timestamptz(6)
+  agent     Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "agent_tools_agentid_foreign")
+
+  @@unique([agentId, key], map: "agent_tools_agentid_key_unique")
+  @@map("agent_tools")
+}
+
+model AgentRun {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  agentId         String          @db.Uuid
+  startedByUserId String?         @db.Uuid
+  status          AgentRunStatus  @default(QUEUED)
+  source          AgentRunSource  @default(MANUAL)
+  input           Json            @db.JsonB
+  output          Json?           @db.JsonB
+  errorMessage    String?
+  tokensUsed      Int?
+  startedAt       DateTime        @default(now()) @db.Timestamptz(6)
+  finishedAt      DateTime?       @db.Timestamptz(6)
+  agent           Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "agent_runs_agentid_foreign")
+  automationRuns  AutomationRun[]
+  startedBy       User?           @relation("AgentRunStarter", fields: [startedByUserId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "agent_runs_startedbyuserid_foreign")
+
+  @@index([agentId, status, startedAt], map: "agent_runs_agentid_status_startedat_index")
+  @@map("agent_runs")
+}
+
+model Automation {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId String                @db.Uuid
+  formId      String?               @db.Uuid
+  agentId     String?               @db.Uuid
+  name        String                @db.VarChar(255)
+  description String?
+  status      AutomationStatus      @default(DRAFT)
+  scope       AutomationScope       @default(WORKSPACE)
+  triggerMode AutomationTriggerMode @default(EVENT_DRIVEN)
+  isActive    Boolean               @default(false)
+  definition  Json                  @db.JsonB
+  createdAt   DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime              @default(now()) @updatedAt @db.Timestamptz(6)
+  actions     AutomationAction[]
+  agent       Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automations_agentid_foreign")
+  form        Form?                 @relation(fields: [formId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automations_formid_foreign")
+  owner       User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "automations_owneruserid_foreign")
+  runs        AutomationRun[]
+  triggers    AutomationTrigger[]
+
+  @@index([ownerUserId, status, isActive], map: "automations_owneruserid_status_isactive_index")
+  @@index([formId], map: "automations_formid_index")
+  @@index([agentId], map: "automations_agentid_index")
+  @@map("automations")
+}
+
+model AutomationTrigger {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  automationId String                @db.Uuid
+  type         AutomationTriggerType
+  name         String                @db.VarChar(255)
+  config       Json                  @db.JsonB
+  order        Int                   @default(1)
+  isActive     Boolean               @default(true)
+  automation   Automation            @relation(fields: [automationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "automation_triggers_automationid_foreign")
+  runs         AutomationRun[]
+
+  @@unique([automationId, order], map: "automation_triggers_automationid_order_unique")
+  @@map("automation_triggers")
+}
+
+model AutomationAction {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  automationId String               @db.Uuid
+  agentId      String?              @db.Uuid
+  type         AutomationActionType
+  name         String               @db.VarChar(255)
+  config       Json                 @db.JsonB
+  order        Int
+  isActive     Boolean              @default(true)
+  agent        Agent?               @relation(fields: [agentId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_actions_agentid_foreign")
+  automation   Automation           @relation(fields: [automationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "automation_actions_automationid_foreign")
+
+  @@unique([automationId, order], map: "automation_actions_automationid_order_unique")
+  @@map("automation_actions")
+}
+
+model AutomationRun {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  automationId        String              @db.Uuid
+  triggerId           String?             @db.Uuid
+  sourceSubmissionId  String?             @db.Uuid
+  sourceAppointmentId String?             @db.Uuid
+  agentRunId          String?             @db.Uuid
+  startedByUserId     String?             @db.Uuid
+  status              AutomationRunStatus @default(PENDING)
+  payload             Json                @db.JsonB
+  result              Json?               @db.JsonB
+  errorMessage        String?
+  startedAt           DateTime            @default(now()) @db.Timestamptz(6)
+  finishedAt          DateTime?           @db.Timestamptz(6)
+  agentRun            AgentRun?           @relation(fields: [agentRunId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_runs_agentrunid_foreign")
+  automation          Automation          @relation(fields: [automationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "automation_runs_automationid_foreign")
+  sourceAppointment   Appointment?        @relation(fields: [sourceAppointmentId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_runs_sourceappointmentid_foreign")
+  sourceSubmission    FormSubmission?     @relation(fields: [sourceSubmissionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_runs_sourcesubmissionid_foreign")
+  startedBy           User?               @relation("AutomationRunStarter", fields: [startedByUserId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_runs_startedbyuserid_foreign")
+  trigger             AutomationTrigger?  @relation(fields: [triggerId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "automation_runs_triggerid_foreign")
+
+  @@index([automationId, status, startedAt], map: "automation_runs_automationid_status_startedat_index")
+  @@map("automation_runs")
+}
+
+model IntegrationConnection {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId       String                 @db.Uuid
+  provider          IntegrationProvider
+  name              String                 @db.VarChar(255)
+  status            IntegrationStatus      @default(DISCONNECTED)
+  accountLabel      String?                @db.VarChar(255)
+  externalAccountId String?                @db.VarChar(255)
+  accessTokenRef    String?                @db.VarChar(255)
+  refreshTokenRef   String?                @db.VarChar(255)
+  scopes            Json?                  @db.JsonB
+  config            Json?                  @db.JsonB
+  connectedAt       DateTime?              @db.Timestamptz(6)
+  lastSyncAt        DateTime?              @db.Timestamptz(6)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  events            IntegrationEvent[]
+  owner             User                   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "integration_connections_owneruserid_foreign")
+
+  @@index([provider, status], map: "integration_connections_provider_status_index")
+  @@index([ownerUserId, provider], map: "integration_connections_owneruserid_provider_index")
+  @@map("integration_connections")
+}
+
+model IntegrationEvent {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  connectionId    String                 @db.Uuid
+  providerEventId String?                @db.VarChar(255)
+  eventType       String                 @db.VarChar(255)
+  status          IntegrationEventStatus @default(RECEIVED)
+  payload         Json                   @db.JsonB
+  receivedAt      DateTime               @default(now()) @db.Timestamptz(6)
+  processedAt     DateTime?              @db.Timestamptz(6)
+  connection      IntegrationConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "integration_events_connectionid_foreign")
+
+  @@index([connectionId, receivedAt], map: "integration_events_connectionid_receivedat_index")
+  @@index([status], map: "integration_events_status_index")
+  @@map("integration_events")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  USER
+}
+
+enum EventStatus {
+  ACTIVE
+  INACTIVE
+  CLOSED
+}
+
+enum RegistrationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum ParticipantType {
+  ESTUDANTE
+  PROFESSOR
+  PESQUISADOR
+  PRODUTOR
+}
+
+enum NotificationType {
+  COURSE_ENROLLED
+  LESSON_COMPLETED
+  NEW_COMMENT
+  COURSE_UPDATED
+  SYSTEM
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+}
+
+enum CourseType {
+  PRESENCIAL
+  ONLINE
+}
+
+enum CourseStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum MunicipalityClassStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum CourseClassStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum EnrollmentStatus {
+  CONFIRMED
+  WAITLIST
+  PENDING_REGION
+  REJECTED
+}
+
+enum CrmContactType {
+  USER
+  GUEST
+}
+
+enum CrmStage {
+  NOVO_LEAD
+  CONTATO_INICIAL
+  QUALIFICACAO
+  PROPOSTA
+  NEGOCIACAO
+  FECHADO
+  PERDIDO
+}
+
+enum FormStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum FormCategory {
+  EVENT
+  SERVICE_BOOKING
+  LEAD_CAPTURE
+  GENERIC
+}
+
+enum FormSubmissionMode {
+  EVENT_REGISTRATION
+  SERVICE_BOOKING
+  LEAD_CAPTURE
+  GENERIC
+}
+
+enum PublicationChannel {
+  LINK
+  EMBED
+  QR_CODE
+}
+
+enum FormFieldType {
+  SHORT_TEXT
+  LONG_TEXT
+  EMAIL
+  PHONE
+  WHATSAPP
+  CPF
+  DATE
+  CEP
+  STATE
+  CITY
+  NEIGHBORHOOD
+  SELECT
+  MULTI_SELECT
+  RADIO
+  CHECKBOX
+  NUMBER
+  SERVICE_PICKER
+  DATE_TIME
+  SLOT
+  TEXTAREA
+}
+
+enum FormFieldWidth {
+  FULL
+  HALF
+  THIRD
+}
+
+enum FormConditionOperator {
+  EQUALS
+  NOT_EQUALS
+  GREATER_THAN
+  LESS_THAN
+  CONTAINS
+  IS_TRUE
+  IS_FALSE
+}
+
+enum FormConditionCombinator {
+  AND
+  OR
+}
+
+enum FormConditionAction {
+  SHOW
+  HIDE
+  REQUIRE
+  UNREQUIRE
+}
+
+enum FormSubmissionStatus {
+  RECEIVED
+  QUALIFIED
+  CONVERTED
+  CANCELLED
+  SPAM
+}
+
+enum SubmissionChannel {
+  WEB
+  ADMIN
+  IMPORT
+  API
+}
+
+enum ServiceCatalogStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AppointmentStatus {
+  REQUESTED
+  CONFIRMED
+  RESCHEDULED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum AppointmentSource {
+  FORM
+  MANUAL
+  IMPORT
+}
+
+enum AgentStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum AgentMode {
+  COPILOT
+  AUTONOMOUS
+  ASSISTED
+}
+
+enum AgentChannel {
+  INTERNAL
+  WHATSAPP
+  CRM
+  FORMS
+}
+
+enum AgentToolType {
+  KNOWLEDGE_BASE
+  CRM
+  WHATSAPP
+  EMAIL
+  WEBHOOK
+  SCHEDULER
+}
+
+enum AgentRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum AgentRunSource {
+  MANUAL
+  AUTOMATION
+  CHAT
+  SYSTEM
+}
+
+enum AutomationStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum AutomationScope {
+  WORKSPACE
+  FORM
+  EVENT
+  CRM
+}
+
+enum AutomationTriggerMode {
+  EVENT_DRIVEN
+  SCHEDULED
+}
+
+enum AutomationTriggerType {
+  FORM_SUBMISSION
+  APPOINTMENT_CREATED
+  CRM_STAGE_CHANGED
+  INBOUND_MESSAGE
+  WEBHOOK
+  MANUAL
+}
+
+enum AutomationActionType {
+  SEND_WHATSAPP
+  SEND_EMAIL
+  UPDATE_CRM
+  CREATE_APPOINTMENT
+  RUN_AGENT
+  TAG_LEAD
+  NOTIFY_TEAM
+  WEBHOOK
+}
+
+enum AutomationRunStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum IntegrationProvider {
+  INSTAGRAM
+  FACEBOOK
+  YOUTUBE
+  GMAIL
+  WEBHOOK
+}
+
+enum IntegrationStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+enum IntegrationEventStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}

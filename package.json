@@ -1,0 +1,50 @@
+{
+  "name": "linkdecadastro-api-v2",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API V2 do Link de Cadastro",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "build:railway": "npm run core:deploy:preflight && npm run prisma:generate:core && npm run prisma:generate:chat && npm run knex:migrate:core && npm run build",
+    "core:deploy:preflight": "node scripts/check-core-deploy-env.cjs",
+    "core:deploy:status": "npm run core:deploy:preflight && npm run knex:status:core",
+    "start": "node dist/main.js",
+    "start:dev": "tsx watch src/main.ts",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "db:core:setup": "npm run prisma:generate:core && npm run knex:migrate:core && npm run seed:core",
+    "check:core:drift": "tsx src/scripts/check-core-schema-drift.ts",
+    "seed:core": "tsx src/scripts/seed-core.ts",
+    "knex:migrate:core": "node ./node_modules/knex/bin/cli.js --knexfile knexfile.js migrate:latest",
+    "knex:status:core": "node ./node_modules/knex/bin/cli.js --knexfile knexfile.js migrate:status",
+    "knex:make:core": "node ./node_modules/knex/bin/cli.js --knexfile knexfile.js migrate:make",
+    "prisma:generate:core": "prisma generate --schema prisma/core/schema.prisma",
+    "prisma:generate:chat": "prisma generate --schema prisma/chat/schema.prisma",
+    "prisma:studio:core": "prisma studio --schema prisma/core/schema.prisma",
+    "prisma:studio:chat": "prisma studio --schema prisma/chat/schema.prisma"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.1",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.0.1",
+    "@nestjs/platform-express": "^11.0.1",
+    "@prisma/client": "^6.19.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "dotenv": "^17.3.1",
+    "knex": "^3.1.0",
+    "pg": "^8.16.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/knex": "^0.16.1",
+    "@types/node": "^22.10.7",
+    "prisma": "^6.19.0",
+    "tsx": "^4.20.5",
+    "typescript": "^5.7.3"
+  }
+}

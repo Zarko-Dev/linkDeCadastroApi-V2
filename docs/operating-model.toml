@@ -1,0 +1,55 @@
+title = "Link de Cadastro V2 API Operating Model"
+purpose = "Reference model for API V2 execution"
+
+[governance]
+agents = [
+  "api-architecture-agent",
+]
+
+[execution]
+agents = [
+  "api-bootstrap-agent",
+  "api-core-domain-agent",
+  "api-chat-domain-agent",
+  "api-media-platform-agent",
+  "api-queue-worker-agent",
+  "api-agents-ai-agent",
+]
+
+order = [
+  "api-architecture-agent",
+  "api-bootstrap-agent",
+  "api-core-domain-agent",
+  "api-chat-domain-agent",
+  "api-media-platform-agent",
+  "api-queue-worker-agent",
+  "api-agents-ai-agent",
+]
+
+[rules]
+postgresql_for_core_only = true
+mongodb_for_whatsapp_only = true
+s3_for_binary_assets = true
+async_tasks_off_request_path = true
+ai_on_top_of_stable_boundaries = true
+
+[agents.api-architecture-agent]
+mission = "define the backend direction and boundaries"
+
+[agents.api-bootstrap-agent]
+mission = "create the foundation of the V2 API"
+
+[agents.api-core-domain-agent]
+mission = "implement the transacional core in PostgreSQL"
+
+[agents.api-chat-domain-agent]
+mission = "implement WhatsApp domain in MongoDB"
+
+[agents.api-media-platform-agent]
+mission = "handle media, uploads, and S3"
+
+[agents.api-queue-worker-agent]
+mission = "own queue, workers, retries, and async processing"
+
+[agents.api-agents-ai-agent]
+mission = "own agent routing, AI, and conversation modes"

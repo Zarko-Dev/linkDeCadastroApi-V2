@@ -1,0 +1,350 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/chat-client"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("CHAT_DATABASE_URL")
+}
+
+model WhatsAppWorkspace {
+  id              String                 @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  slug            String?                @unique
+  coreOwnerUserId String?
+  timezone        String                 @default("America/Sao_Paulo")
+  status          WorkspaceStatus        @default(ACTIVE)
+  settings        Json?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  channels        WhatsAppChannel[]
+  campaigns       WhatsAppCampaign[]
+  contacts        WhatsAppContact[]
+  conversations   WhatsAppConversation[]
+  messages        WhatsAppMessage[]
+  webhooks        WhatsAppWebhookEvent[]
+
+  @@map("whatsapp_workspaces")
+}
+
+model WhatsAppChannel {
+  id                 String                 @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId        String                 @db.ObjectId
+  workspace          WhatsAppWorkspace      @relation(fields: [workspaceId], references: [id])
+  name               String
+  provider           WhatsAppProvider       @default(EVOLUTION)
+  status             ChannelStatus          @default(DISCONNECTED)
+  phoneNumber        String?
+  phoneNumberLabel   String?
+  instanceKey        String?
+  externalInstanceId String?
+  qrCode             String?
+  webhookUrl         String?
+  lastConnectedAt    DateTime?
+  lastDisconnectedAt DateTime?
+  lastHeartbeatAt    DateTime?
+  metadata           Json?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  campaigns          WhatsAppCampaign[]
+  conversations      WhatsAppConversation[]
+  messages           WhatsAppMessage[]
+  webhooks           WhatsAppWebhookEvent[]
+
+  @@index([workspaceId, status])
+  @@index([externalInstanceId])
+  @@map("whatsapp_channels")
+}
+
+model WhatsAppContact {
+  id                       String                      @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId              String                      @db.ObjectId
+  workspace                WhatsAppWorkspace           @relation(fields: [workspaceId], references: [id])
+  displayName              String?
+  firstName                String?
+  lastName                 String?
+  phoneE164                String
+  email                    String?
+  avatarUrl                String?
+  tags                     String[]
+  notes                    String?
+  coreUserId               String?
+  coreCrmContactPipelineId String?
+  metadata                 Json?
+  createdAt                DateTime                    @default(now())
+  updatedAt                DateTime                    @updatedAt
+  campaignRecipients       WhatsAppCampaignRecipient[]
+  conversations            WhatsAppConversation[]
+  messages                 WhatsAppMessage[]
+
+  @@unique([workspaceId, phoneE164])
+  @@index([coreUserId])
+  @@index([coreCrmContactPipelineId])
+  @@map("whatsapp_contacts")
+}
+
+model WhatsAppConversation {
+  id                       String               @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId              String               @db.ObjectId
+  channelId                String               @db.ObjectId
+  contactId                String?              @db.ObjectId
+  workspace                WhatsAppWorkspace    @relation(fields: [workspaceId], references: [id])
+  channel                  WhatsAppChannel      @relation(fields: [channelId], references: [id])
+  contact                  WhatsAppContact?     @relation(fields: [contactId], references: [id])
+  externalThreadId         String?
+  subject                  String?
+  status                   ConversationStatus   @default(OPEN)
+  priority                 ConversationPriority @default(NORMAL)
+  assigneeCoreUserId       String?
+  ownerCoreUserId          String?
+  coreCrmContactPipelineId String?
+  lastMessageAt            DateTime?
+  lastInboundAt            DateTime?
+  lastOutboundAt           DateTime?
+  unreadCount              Int                  @default(0)
+  tags                     String[]
+  metadata                 Json?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+  messages                 WhatsAppMessage[]
+
+  @@index([workspaceId, status, lastMessageAt])
+  @@index([channelId, status])
+  @@index([contactId])
+  @@index([assigneeCoreUserId])
+  @@index([coreCrmContactPipelineId])
+  @@map("whatsapp_conversations")
+}
+
+model WhatsAppMessage {
+  id                    String                 @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId           String                 @db.ObjectId
+  channelId             String                 @db.ObjectId
+  conversationId        String                 @db.ObjectId
+  contactId             String?                @db.ObjectId
+  workspace             WhatsAppWorkspace      @relation(fields: [workspaceId], references: [id])
+  channel               WhatsAppChannel        @relation(fields: [channelId], references: [id])
+  conversation          WhatsAppConversation   @relation(fields: [conversationId], references: [id])
+  contact               WhatsAppContact?       @relation(fields: [contactId], references: [id])
+  providerMessageId     String?
+  providerCorrelationId String?
+  direction             MessageDirection
+  kind                  MessageKind            @default(TEXT)
+  status                MessageStatus          @default(RECEIVED)
+  body                  String?
+  caption               String?
+  mediaUrl              String?
+  mimeType              String?
+  fileName              String?
+  mediaSizeBytes        Int?
+  quotedMessageId       String?                @db.ObjectId
+  sentByCoreUserId      String?
+  sentByAgentId         String?
+  automationRunId       String?
+  deliveredAt           DateTime?
+  readAt                DateTime?
+  failedAt              DateTime?
+  failureReason         String?
+  metadata              Json?
+  rawPayload            Json?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  events                WhatsAppMessageEvent[]
+
+  @@index([workspaceId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([providerMessageId])
+  @@index([status, kind])
+  @@map("whatsapp_messages")
+}
+
+model WhatsAppMessageEvent {
+  id             String           @id @default(auto()) @map("_id") @db.ObjectId
+  messageId      String           @db.ObjectId
+  message        WhatsAppMessage  @relation(fields: [messageId], references: [id])
+  type           MessageEventType
+  providerStatus String?
+  payload        Json?
+  createdAt      DateTime         @default(now())
+
+  @@index([messageId, createdAt])
+  @@map("whatsapp_message_events")
+}
+
+model WhatsAppWebhookEvent {
+  id              String             @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId     String?            @db.ObjectId
+  channelId       String?            @db.ObjectId
+  workspace       WhatsAppWorkspace? @relation(fields: [workspaceId], references: [id])
+  channel         WhatsAppChannel?   @relation(fields: [channelId], references: [id])
+  provider        WhatsAppProvider   @default(EVOLUTION)
+  eventType       String
+  externalEventId String?
+  status          WebhookEventStatus @default(RECEIVED)
+  payload         Json
+  errorMessage    String?
+  receivedAt      DateTime           @default(now())
+  processedAt     DateTime?
+
+  @@index([status, receivedAt])
+  @@index([externalEventId])
+  @@map("whatsapp_webhook_events")
+}
+
+model WhatsAppCampaign {
+  id                  String                      @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId         String                      @db.ObjectId
+  channelId           String?                     @db.ObjectId
+  workspace           WhatsAppWorkspace           @relation(fields: [workspaceId], references: [id])
+  channel             WhatsAppChannel?            @relation(fields: [channelId], references: [id])
+  name                String
+  description         String?
+  status              CampaignStatus              @default(DRAFT)
+  audienceType        CampaignAudienceType        @default(TAG)
+  audienceConfig      Json?
+  template            Json?
+  totalRecipients     Int                         @default(0)
+  totalQueued         Int                         @default(0)
+  totalSent           Int                         @default(0)
+  totalDelivered      Int                         @default(0)
+  totalRead           Int                         @default(0)
+  totalFailed         Int                         @default(0)
+  scheduledAt         DateTime?
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  createdByCoreUserId String?
+  metadata            Json?
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  recipients          WhatsAppCampaignRecipient[]
+
+  @@index([workspaceId, status, scheduledAt])
+  @@index([channelId, status])
+  @@map("whatsapp_campaigns")
+}
+
+model WhatsAppCampaignRecipient {
+  id                String                  @id @default(auto()) @map("_id") @db.ObjectId
+  campaignId        String                  @db.ObjectId
+  contactId         String?                 @db.ObjectId
+  campaign          WhatsAppCampaign        @relation(fields: [campaignId], references: [id])
+  contact           WhatsAppContact?        @relation(fields: [contactId], references: [id])
+  phoneE164         String
+  displayName       String?
+  status            CampaignRecipientStatus @default(PENDING)
+  providerMessageId String?
+  lastAttemptAt     DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  failureReason     String?
+  metadata          Json?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@index([campaignId, status])
+  @@index([contactId])
+  @@map("whatsapp_campaign_recipients")
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum WhatsAppProvider {
+  EVOLUTION
+  BAILEYS
+  CLOUD_API
+}
+
+enum ChannelStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  ARCHIVED
+}
+
+enum ConversationPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+  SYSTEM
+}
+
+enum MessageKind {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  TEMPLATE
+  CONTACT
+  LOCATION
+  REACTION
+}
+
+enum MessageStatus {
+  RECEIVED
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum MessageEventType {
+  RECEIVED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  RETRIED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum CampaignAudienceType {
+  TAG
+  CONTACT_LIST
+  SEGMENT
+  IMPORT
+}
+
+enum CampaignRecipientStatus {
+  PENDING
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SKIPPED
+}
