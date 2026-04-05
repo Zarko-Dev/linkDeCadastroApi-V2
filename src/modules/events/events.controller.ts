@@ -13,7 +13,11 @@ import { EventsService } from './events.service';
 import { AuthGuard } from '../identity/auth.guard';
 import { Roles } from '../identity/roles.decorator';
 import { RolesGuard } from '../identity/roles.guard';
-import type { EventCreateDto, EventListQueryDto, EventUpdateDto } from '../core/dto';
+import {
+  EventCreateDto,
+  EventListQueryDto,
+  EventUpdateDto,
+} from '../core/dto';
 
 @Controller('v2/events')
 export class EventsController {

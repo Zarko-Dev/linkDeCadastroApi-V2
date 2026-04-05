@@ -13,7 +13,11 @@ import { CoursesService } from './courses.service';
 import { AuthGuard } from '../identity/auth.guard';
 import { Roles } from '../identity/roles.decorator';
 import { RolesGuard } from '../identity/roles.guard';
-import type { CourseCreateDto, CourseListQueryDto, CourseUpdateDto } from '../core/dto';
+import {
+  CourseCreateDto,
+  CourseListQueryDto,
+  CourseUpdateDto,
+} from '../core/dto';
 
 @Controller('v2/courses')
 export class CoursesController {

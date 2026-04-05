@@ -5,10 +5,16 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 
 function getAllowedOrigins() {
-  return (process.env.APP_ORIGIN || 'http://localhost:3000')
-    .split(',')
-    .map((origin) => origin.trim())
+  const candidates = [
+    process.env.APP_ORIGIN,
+    process.env.NEXT_PUBLIC_FRONTEND_URL,
+    process.env.FRONTEND_URL,
+  ]
+    .filter((origin): origin is string => Boolean(origin && origin.trim()))
+    .flatMap((origin) => origin.split(',').map((value) => value.trim()))
     .filter(Boolean);
+
+  return Array.from(new Set(candidates.length ? candidates : ['http://localhost:3000']));
 }
 
 async function bootstrap() {

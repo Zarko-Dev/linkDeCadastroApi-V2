@@ -1,21 +1,28 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { CORE_PRISMA } from '../prisma/prisma.tokens';
 import type {
   CourseStatus,
   CourseType,
   EventStatus,
+  ParticipantType,
   Prisma,
   PrismaClient as CorePrismaClient,
   User as CoreUser,
-  ParticipantType,
   UserRole,
 } from '../generated/core-client';
 import { hashPassword } from '../modules/identity/password-hash';
-import { mockCourses, mockEvents, mockUser } from '../modules/shared/v2-data';
 
 type ListQuery = {
-  page?: string;
-  pageSize?: string;
+  page?: number | string;
+  pageSize?: number | string;
   search?: string;
 };
 
@@ -24,7 +31,7 @@ type UserListQuery = ListQuery & {
   participantType?: string;
   state?: string;
   city?: string;
-  isActive?: string;
+  isActive?: boolean | string;
 };
 
 type CourseListQuery = ListQuery & {
@@ -48,32 +55,27 @@ export class CoreRepository {
     return Boolean(this.corePrisma);
   }
 
-  async getMe(email?: string) {
-    const user = await this.runCore('getMe', () =>
+  getMe(email?: string) {
+    return this.runCore('getMe', async (prisma) => {
+      const user = await (
       email
-        ? this.corePrisma!.user.findUnique({
+        ? prisma.user.findUnique({
             where: { email: email.trim().toLowerCase() },
           })
-        : this.corePrisma!.user.findFirst({
+        : prisma.user.findFirst({
             orderBy: { updatedAt: 'desc' },
-          }),
-    );
+          })
+      );
 
-    if (user) return user;
-
-    return {
-      ...mockUser,
-      phone: '5511999999999',
-      state: 'SP',
-      city: 'Sao Paulo',
-    };
+      return user ? this.serializeUser(user) : null;
+    });
   }
 
-  async findUserByEmail(email: string): Promise<CoreUser | null> {
+  findUserByEmail(email: string): Promise<CoreUser | null> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    return this.runCore('findUserByEmail', () =>
-      this.corePrisma!.user.findUnique({
+    return this.runCore('findUserByEmail', (prisma) =>
+      prisma.user.findUnique({
         where: { email: normalizedEmail },
       }),
     );
@@ -84,31 +86,25 @@ export class CoreRepository {
     const pageSize = this.normalizePageSize(query.pageSize);
     const where = this.buildUserWhere(query);
 
-    const result = await this.runCore('listUsers', () =>
-      Promise.all([
-        this.corePrisma!.user.findMany({
+    return this.runCore('listUsers', async (prisma) => {
+      const [items, total] = await Promise.all([
+        prisma.user.findMany({
           where,
           orderBy: { updatedAt: 'desc' },
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),
-        this.corePrisma!.user.count({ where }),
-      ]).then(([items, total]) => ({
-        items,
+        prisma.user.count({ where }),
+      ]);
+
+      return {
+        items: items.map((item) => this.serializeUser(item)),
         meta: this.buildMeta(total, page, pageSize),
-      })),
-    );
-
-    if (result) return result;
-
-    const items = this.filterMockUsers(query);
-    return {
-      items: this.paginateArray(items, page, pageSize),
-      meta: this.buildMeta(items.length, page, pageSize),
-    };
+      };
+    });
   }
 
-  async createUser(data: {
+  createUser(data: {
     email: string;
     name: string;
     role?: string;
@@ -135,70 +131,48 @@ export class CoreRepository {
     );
     const role = this.normalizeUserRole(data.role);
 
-    const created = await this.runCore('createUser', () =>
-      this.corePrisma!.user.create({
+    return this.runCore('createUser', async (prisma) => {
+      const created = await prisma.user.create({
         data: {
           email: normalizedEmail,
-          name: data.name,
+          name: data.name.trim(),
           passwordHash,
           isActive: data.isActive ?? true,
           role,
-          fullName: data.fullName,
-          phone: data.phone,
+          fullName: this.normalizeText(data.fullName),
+          phone: this.normalizeText(data.phone),
           cpf: this.normalizeCpf(data.cpf),
           birthDate: this.normalizeDate(data.birthDate),
           participantType: this.normalizeParticipantType(data.participantType),
-          schoolOrUniversity: data.schoolOrUniversity,
+          schoolOrUniversity: this.normalizeText(data.schoolOrUniversity),
           hectares: data.hectares ?? undefined,
           waterArea: data.waterArea ?? undefined,
           ponds: data.ponds ?? undefined,
-          state: data.state,
-          city: data.city,
-          avatar: data.avatar,
-          bio: data.bio,
+          state: this.normalizeText(data.state),
+          city: this.normalizeText(data.city),
+          avatar: this.normalizeText(data.avatar),
+          bio: this.normalizeText(data.bio),
           needsProfileCompletion: data.needsProfileCompletion ?? false,
         },
-      }),
-    );
+      });
 
-    if (created) return created;
-
-    return {
-      ...mockUser,
-      ...data,
-      email: normalizedEmail,
-      id: `user_${Date.now()}`,
-      passwordHash,
-      isActive: data.isActive ?? true,
-      role,
-      fullName: data.fullName,
-      phone: data.phone,
-      cpf: this.normalizeCpf(data.cpf),
-      birthDate: this.normalizeDate(data.birthDate),
-      participantType: this.normalizeParticipantType(data.participantType),
-      schoolOrUniversity: data.schoolOrUniversity,
-      hectares: data.hectares ?? undefined,
-      waterArea: data.waterArea ?? undefined,
-      ponds: data.ponds ?? undefined,
-      state: data.state,
-      city: data.city,
-      avatar: data.avatar,
-      bio: data.bio,
-      needsProfileCompletion: data.needsProfileCompletion ?? false,
-    };
+      return this.serializeUser(created);
+    });
   }
 
   async getUserById(id: string) {
-    const user = await this.runCore('getUserById', () =>
-      this.corePrisma!.user.findUnique({ where: { id } }),
+    const user = await this.runCore('getUserById', (prisma) =>
+      prisma.user.findUnique({ where: { id } }),
     );
 
-    if (user) return user;
+    if (!user) {
+      throw new NotFoundException('Usuario nao encontrado.');
+    }
 
-    return { ...mockUser, id };
+    return this.serializeUser(user);
   }
 
-  async updateUser(
+  updateUser(
     id: string,
     data: {
       email?: string;
@@ -224,41 +198,68 @@ export class CoreRepository {
   ) {
     const { password, ...rest } = data;
     const normalizedData: Prisma.UserUpdateInput = {
-      ...rest,
-      email: rest.email?.trim().toLowerCase(),
-      role: rest.role ? this.normalizeUserRole(rest.role) : undefined,
-      cpf: rest.cpf ? this.normalizeCpf(rest.cpf) : undefined,
-      birthDate: this.normalizeDate(rest.birthDate),
-      participantType: rest.participantType
-        ? this.normalizeParticipantType(rest.participantType)
-        : undefined,
-      ...(password
+      ...(rest.email
+        ? { email: rest.email.trim().toLowerCase() }
+        : {}),
+      ...(rest.name ? { name: rest.name.trim() } : {}),
+      ...(rest.role ? { role: this.normalizeUserRole(rest.role) } : {}),
+      ...(rest.isActive !== undefined ? { isActive: rest.isActive } : {}),
+      ...(rest.fullName !== undefined
+        ? { fullName: this.normalizeText(rest.fullName) }
+        : {}),
+      ...(rest.phone !== undefined
+        ? { phone: this.normalizeText(rest.phone) }
+        : {}),
+      ...(rest.cpf !== undefined ? { cpf: this.normalizeCpf(rest.cpf) } : {}),
+      ...(rest.birthDate !== undefined
+        ? { birthDate: this.normalizeDate(rest.birthDate) }
+        : {}),
+      ...(rest.participantType !== undefined
         ? {
-            passwordHash: hashPassword(password),
+            participantType: this.normalizeParticipantType(
+              rest.participantType,
+            ),
           }
         : {}),
+      ...(rest.schoolOrUniversity !== undefined
+        ? {
+            schoolOrUniversity: this.normalizeText(rest.schoolOrUniversity),
+          }
+        : {}),
+      ...(rest.hectares !== undefined ? { hectares: rest.hectares } : {}),
+      ...(rest.waterArea !== undefined ? { waterArea: rest.waterArea } : {}),
+      ...(rest.ponds !== undefined ? { ponds: rest.ponds } : {}),
+      ...(rest.state !== undefined
+        ? { state: this.normalizeText(rest.state) }
+        : {}),
+      ...(rest.city !== undefined ? { city: this.normalizeText(rest.city) } : {}),
+      ...(rest.avatar !== undefined
+        ? { avatar: this.normalizeText(rest.avatar) }
+        : {}),
+      ...(rest.bio !== undefined ? { bio: this.normalizeText(rest.bio) } : {}),
+      ...(rest.needsProfileCompletion !== undefined
+        ? {
+            needsProfileCompletion: rest.needsProfileCompletion,
+          }
+        : {}),
+      ...(password ? { passwordHash: hashPassword(password) } : {}),
     };
 
-    const updated = await this.runCore('updateUser', () =>
-      this.corePrisma!.user.update({
+    return this.runCore('updateUser', async (prisma) => {
+      const updated = await prisma.user.update({
         where: { id },
         data: normalizedData,
-      }),
-    );
+      });
 
-    if (updated) return updated;
-
-    return { ...mockUser, id, ...normalizedData };
+      return this.serializeUser(updated);
+    });
   }
 
-  async deleteUser(id: string) {
-    const deleted = await this.runCore('deleteUser', () =>
-      this.corePrisma!.user.delete({ where: { id } }),
-    );
-
-    if (deleted) return deleted;
-
-    return { id, deleted: true };
+  deleteUser(id: string) {
+    return this.runCore('deleteUser', async (prisma) => {
+      await prisma.user.delete({ where: { id } });
+      return { id, deleted: true };
+    });
   }
 
   async listCourses(query: CourseListQuery = {}) {
@@ -266,9 +267,9 @@ export class CoreRepository {
     const pageSize = this.normalizePageSize(query.pageSize);
     const where = this.buildCourseWhere(query);
 
-    const result = await this.runCore('listCourses', () =>
-      Promise.all([
-        this.corePrisma!.course.findMany({
+    return this.runCore('listCourses', async (prisma) => {
+      const [items, total] = await Promise.all([
+        prisma.course.findMany({
           where,
           orderBy: { updatedAt: 'desc' },
           include: {
@@ -284,17 +285,14 @@ export class CoreRepository {
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),
-        this.corePrisma!.course.count({ where }),
-      ]).then(([items, total]) => ({ items, meta: this.buildMeta(total, page, pageSize) })),
-    );
+        prisma.course.count({ where }),
+      ]);
 
-    if (result) return result;
-
-    const items = this.filterMockCourses(query);
-    return {
-      items: this.paginateArray(items, page, pageSize),
-      meta: this.buildMeta(items.length, page, pageSize),
-    };
+      return {
+        items,
+        meta: this.buildMeta(total, page, pageSize),
+      };
+    });
   }
 
   async createCourse(data: {
@@ -315,19 +313,17 @@ export class CoreRepository {
     endDate?: string | Date | null;
   }) {
     const createdById = await this.resolveCreatorId(data.createdById);
-    const status = this.normalizeCourseStatus(data.status);
-    const type = this.normalizeCourseType(data.type);
 
-    const created = await this.runCore('createCourse', () =>
-      this.corePrisma!.course.create({
+    return this.runCore('createCourse', (prisma) =>
+      prisma.course.create({
         data: {
-          title: data.title,
-          slug: data.slug,
-          description: data.description,
-          status,
-          type,
+          title: data.title.trim(),
+          slug: data.slug.trim(),
+          description: this.normalizeText(data.description),
+          status: this.normalizeCourseStatus(data.status),
+          type: this.normalizeCourseType(data.type),
           createdById,
-          bannerUrl: data.bannerUrl,
+          bannerUrl: this.normalizeText(data.bannerUrl),
           maxEnrollments: data.maxEnrollments ?? undefined,
           waitlistLimit: data.waitlistLimit ?? undefined,
           waitlistEnabled: data.waitlistEnabled,
@@ -349,30 +345,11 @@ export class CoreRepository {
         },
       }),
     );
-
-    if (created) return created;
-
-    return {
-      id: `course_${Date.now()}`,
-      ...data,
-      status,
-      type,
-      createdById,
-      bannerUrl: data.bannerUrl,
-      maxEnrollments: data.maxEnrollments ?? undefined,
-      waitlistLimit: data.waitlistLimit ?? undefined,
-      waitlistEnabled: data.waitlistEnabled,
-      regionRestrictionEnabled: data.regionRestrictionEnabled,
-      allowAllRegions: data.allowAllRegions,
-      defaultRegionLimit: data.defaultRegionLimit ?? undefined,
-      startDate: this.normalizeDate(data.startDate),
-      endDate: this.normalizeDate(data.endDate),
-    };
   }
 
   async getCourseById(id: string) {
-    const course = await this.runCore('getCourseById', () =>
-      this.corePrisma!.course.findUnique({
+    const course = await this.runCore('getCourseById', (prisma) =>
+      prisma.course.findUnique({
         where: { id },
         include: {
           creator: {
@@ -387,12 +364,14 @@ export class CoreRepository {
       }),
     );
 
-    if (course) return course;
+    if (!course) {
+      throw new NotFoundException('Curso nao encontrado.');
+    }
 
-    return { ...mockCourses[0], id };
+    return course;
   }
 
-  async updateCourse(
+  updateCourse(
     id: string,
     data: {
       title?: string;
@@ -412,22 +391,48 @@ export class CoreRepository {
     },
   ) {
     const normalizedData: Prisma.CourseUpdateInput = {
-      ...data,
-      status: data.status ? this.normalizeCourseStatus(data.status) : undefined,
-      type: data.type ? this.normalizeCourseType(data.type) : undefined,
-      bannerUrl: data.bannerUrl,
-      maxEnrollments: data.maxEnrollments ?? undefined,
-      waitlistLimit: data.waitlistLimit,
-      waitlistEnabled: data.waitlistEnabled,
-      regionRestrictionEnabled: data.regionRestrictionEnabled,
-      allowAllRegions: data.allowAllRegions,
-      defaultRegionLimit: data.defaultRegionLimit ?? undefined,
-      startDate: this.normalizeDate(data.startDate),
-      endDate: this.normalizeDate(data.endDate),
+      ...(data.title ? { title: data.title.trim() } : {}),
+      ...(data.slug ? { slug: data.slug.trim() } : {}),
+      ...(data.description !== undefined
+        ? { description: this.normalizeText(data.description) ?? undefined }
+        : {}),
+      ...(data.status
+        ? { status: this.normalizeCourseStatus(data.status) }
+        : {}),
+      ...(data.bannerUrl !== undefined
+        ? { bannerUrl: this.normalizeText(data.bannerUrl) }
+        : {}),
+      ...(data.type ? { type: this.normalizeCourseType(data.type) } : {}),
+      ...(data.maxEnrollments !== undefined
+        ? { maxEnrollments: data.maxEnrollments }
+        : {}),
+      ...(data.waitlistLimit !== undefined
+        ? { waitlistLimit: data.waitlistLimit }
+        : {}),
+      ...(data.waitlistEnabled !== undefined
+        ? { waitlistEnabled: data.waitlistEnabled }
+        : {}),
+      ...(data.regionRestrictionEnabled !== undefined
+        ? {
+            regionRestrictionEnabled: data.regionRestrictionEnabled,
+          }
+        : {}),
+      ...(data.allowAllRegions !== undefined
+        ? { allowAllRegions: data.allowAllRegions }
+        : {}),
+      ...(data.defaultRegionLimit !== undefined
+        ? { defaultRegionLimit: data.defaultRegionLimit }
+        : {}),
+      ...(data.startDate !== undefined
+        ? { startDate: this.normalizeDate(data.startDate) }
+        : {}),
+      ...(data.endDate !== undefined
+        ? { endDate: this.normalizeDate(data.endDate) }
+        : {}),
     };
 
-    const updated = await this.runCore('updateCourse', () =>
-      this.corePrisma!.course.update({
+    return this.runCore('updateCourse', (prisma) =>
+      prisma.course.update({
         where: { id },
         data: normalizedData,
         include: {
@@ -442,25 +447,12 @@ export class CoreRepository {
         },
       }),
     );
-
-    if (updated) return updated;
-
-    return {
-      ...mockCourses[0],
-      id,
-      ...data,
-      status: data.status ? this.normalizeCourseStatus(data.status) : mockCourses[0].status,
-    };
   }
 
-  async deleteCourse(id: string) {
-    const deleted = await this.runCore('deleteCourse', () =>
-      this.corePrisma!.course.delete({ where: { id } }),
+  deleteCourse(id: string) {
+    return this.runCore('deleteCourse', (prisma) =>
+      prisma.course.delete({ where: { id } }),
     );
-
-    if (deleted) return deleted;
-
-    return { id, deleted: true };
   }
 
   async listEvents(query: EventListQuery = {}) {
@@ -468,9 +460,9 @@ export class CoreRepository {
     const pageSize = this.normalizePageSize(query.pageSize);
     const where = this.buildEventWhere(query);
 
-    const result = await this.runCore('listEvents', () =>
-      Promise.all([
-        this.corePrisma!.event.findMany({
+    return this.runCore('listEvents', async (prisma) => {
+      const [items, total] = await Promise.all([
+        prisma.event.findMany({
           where,
           orderBy: { updatedAt: 'desc' },
           include: {
@@ -486,17 +478,14 @@ export class CoreRepository {
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),
-        this.corePrisma!.event.count({ where }),
-      ]).then(([items, total]) => ({ items, meta: this.buildMeta(total, page, pageSize) })),
-    );
+        prisma.event.count({ where }),
+      ]);
 
-    if (result) return result;
-
-    const items = this.filterMockEvents(query);
-    return {
-      items: this.paginateArray(items, page, pageSize),
-      meta: this.buildMeta(items.length, page, pageSize),
-    };
+      return {
+        items,
+        meta: this.buildMeta(total, page, pageSize),
+      };
+    });
   }
 
   async createEvent(data: {
@@ -510,19 +499,17 @@ export class CoreRepository {
     linkId?: string;
   }) {
     const createdById = await this.resolveCreatorId(data.createdById);
-    const status = this.normalizeEventStatus(data.status);
-    const description = data.description || data.title;
-    const linkId = (data.linkId || data.slug).trim();
+    const slug = data.slug.trim();
 
-    const created = await this.runCore('createEvent', () =>
-      this.corePrisma!.event.create({
+    return this.runCore('createEvent', (prisma) =>
+      prisma.event.create({
         data: {
-          title: data.title,
-          slug: data.slug,
-          linkId,
-          description,
-          bannerUrl: data.bannerUrl,
-          status,
+          title: data.title.trim(),
+          slug,
+          linkId: this.normalizeText(data.linkId) ?? slug,
+          description: this.normalizeText(data.description) ?? data.title.trim(),
+          bannerUrl: this.normalizeText(data.bannerUrl),
+          status: this.normalizeEventStatus(data.status),
           maxRegistrations: data.maxRegistrations ?? null,
           createdById,
         },
@@ -538,23 +525,11 @@ export class CoreRepository {
         },
       }),
     );
-
-    if (created) return created;
-
-    return {
-      id: `event_${Date.now()}`,
-      ...data,
-      linkId,
-      description,
-      bannerUrl: data.bannerUrl,
-      status,
-      createdById,
-    };
   }
 
   async getEventById(id: string) {
-    const event = await this.runCore('getEventById', () =>
-      this.corePrisma!.event.findUnique({
+    const event = await this.runCore('getEventById', (prisma) =>
+      prisma.event.findUnique({
         where: { id },
         include: {
           creator: {
@@ -569,12 +544,14 @@ export class CoreRepository {
       }),
     );
 
-    if (event) return event;
+    if (!event) {
+      throw new NotFoundException('Evento nao encontrado.');
+    }
 
-    return { ...mockEvents[0], id };
+    return event;
   }
 
-  async updateEvent(
+  updateEvent(
     id: string,
     data: {
       title?: string;
@@ -586,16 +563,39 @@ export class CoreRepository {
       linkId?: string;
     },
   ) {
-    const linkId = data.linkId || data.slug;
-    const normalizedData: Prisma.EventUpdateInput = {
-      ...data,
-      status: data.status ? this.normalizeEventStatus(data.status) : undefined,
-      linkId,
-      bannerUrl: data.bannerUrl,
-    };
+    const normalizedData: Prisma.EventUpdateInput = {};
 
-    const updated = await this.runCore('updateEvent', () =>
-      this.corePrisma!.event.update({
+    if (data.title) {
+      normalizedData.title = data.title.trim();
+    }
+
+    if (data.slug) {
+      normalizedData.slug = data.slug.trim();
+    }
+
+    if (data.description !== undefined) {
+      normalizedData.description =
+        this.normalizeText(data.description) ?? undefined;
+    }
+
+    if (data.status) {
+      normalizedData.status = this.normalizeEventStatus(data.status);
+    }
+
+    if (data.maxRegistrations !== undefined) {
+      normalizedData.maxRegistrations = data.maxRegistrations;
+    }
+
+    if (data.bannerUrl !== undefined) {
+      normalizedData.bannerUrl = this.normalizeText(data.bannerUrl);
+    }
+
+    if (data.linkId !== undefined) {
+      normalizedData.linkId = this.normalizeText(data.linkId) ?? undefined;
+    }
+
+    return this.runCore('updateEvent', (prisma) =>
+      prisma.event.update({
         where: { id },
         data: normalizedData,
         include: {
@@ -610,48 +610,176 @@ export class CoreRepository {
         },
       }),
     );
-
-    if (updated) return updated;
-
-    return {
-      ...mockEvents[0],
-      id,
-      ...data,
-      status: data.status ? this.normalizeEventStatus(data.status) : mockEvents[0].status,
-    };
   }
 
-  async deleteEvent(id: string) {
-    const deleted = await this.runCore('deleteEvent', () =>
-      this.corePrisma!.event.delete({ where: { id } }),
+  deleteEvent(id: string) {
+    return this.runCore('deleteEvent', (prisma) =>
+      prisma.event.delete({ where: { id } }),
     );
+  }
 
-    if (deleted) return deleted;
+  async listAgents() {
+    return this.runCore('listAgents', async (prisma) => {
+      const items = await prisma.agent.findMany({
+        orderBy: { updatedAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          mode: true,
+          status: true,
+          channel: true,
+          description: true,
+          slug: true,
+        },
+      });
 
-    return { id, deleted: true };
+      return {
+        items: items.map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          mode: agent.mode,
+          status: agent.status,
+          domain:
+            agent.channel === 'WHATSAPP'
+              ? 'chat'
+              : agent.channel === 'CRM'
+                ? 'crm'
+                : agent.channel === 'FORMS'
+                  ? 'forms'
+                  : 'core',
+          queue:
+            agent.channel === 'WHATSAPP'
+              ? 'chat.evolution.webhook'
+              : undefined,
+          description: agent.description,
+          slug: agent.slug,
+        })),
+        meta: {
+          total: items.length,
+        },
+      };
+    });
   }
 
   private async runCore<T>(
     action: string,
-    operation: () => Promise<T>,
-  ): Promise<T | null> {
-    if (!this.corePrisma) {
-      return null;
-    }
+    operation: (prisma: CorePrismaClient) => Promise<T>,
+  ): Promise<T> {
+    const prisma = this.requireCore();
 
     try {
-      return await operation();
+      return await operation(prisma);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(`[CoreRepository] Falling back for ${action}: ${message}`);
-      return null;
+      throw this.mapCoreError(action, error);
     }
+  }
+
+  private requireCore() {
+    if (!this.corePrisma) {
+      throw new ServiceUnavailableException(
+        'Banco core indisponivel ou nao configurado.',
+      );
+    }
+
+    return this.corePrisma;
+  }
+
+  private mapCoreError(action: string, error: unknown) {
+    if (
+      error instanceof BadRequestException ||
+      error instanceof ConflictException ||
+      error instanceof NotFoundException ||
+      error instanceof ServiceUnavailableException
+    ) {
+      return error;
+    }
+
+    const code =
+      typeof error === 'object' && error && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : null;
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (code === 'P2002') {
+      return new ConflictException(this.getConflictMessage(message));
+    }
+
+    if (code === 'P2025') {
+      return new NotFoundException(this.getNotFoundMessage(action));
+    }
+
+    if (this.isCoreUnavailableError(message)) {
+      return new ServiceUnavailableException(
+        'Banco core indisponivel no momento.',
+      );
+    }
+
+    return new InternalServerErrorException(
+      'Falha ao processar a operacao no core.',
+    );
+  }
+
+  private getConflictMessage(message: string) {
+    const normalized = message.toLowerCase();
+
+    if (normalized.includes('email')) {
+      return 'Ja existe um usuario com este e-mail.';
+    }
+
+    if (normalized.includes('cpf')) {
+      return 'Ja existe um usuario com este CPF.';
+    }
+
+    if (normalized.includes('slug')) {
+      return 'Ja existe um registro com este slug.';
+    }
+
+    if (normalized.includes('linkid')) {
+      return 'Ja existe um evento com este link.';
+    }
+
+    return 'Registro duplicado para um campo unico.';
+  }
+
+  private getNotFoundMessage(action: string) {
+    if (action.includes('User')) {
+      return 'Usuario nao encontrado.';
+    }
+
+    if (action.includes('Course')) {
+      return 'Curso nao encontrado.';
+    }
+
+    if (action.includes('Event')) {
+      return 'Evento nao encontrado.';
+    }
+
+    return 'Registro nao encontrado.';
+  }
+
+  private isCoreUnavailableError(message: string) {
+    const normalized = message.toLowerCase();
+
+    return [
+      "can't reach database server",
+      'connection refused',
+      'connection terminated',
+      'connect timeout',
+      'database server',
+      'engine is not yet connected',
+      'server has closed the connection',
+      'timed out',
+    ].some((fragment) => normalized.includes(fragment));
   }
 
   private normalizeUserRole(role?: string): UserRole {
     const normalized = (role || '').trim().toUpperCase();
 
-    if (normalized === 'ADMIN' || normalized === 'SUPER_ADMIN' || normalized === 'USER') {
+    if (
+      normalized === 'ADMIN' ||
+      normalized === 'SUPER_ADMIN' ||
+      normalized === 'USER'
+    ) {
       return normalized as UserRole;
     }
 
@@ -690,7 +818,11 @@ export class CoreRepository {
   private normalizeEventStatus(status?: string): EventStatus {
     const normalized = (status || '').trim().toUpperCase();
 
-    if (normalized === 'ACTIVE' || normalized === 'INACTIVE' || normalized === 'CLOSED') {
+    if (
+      normalized === 'ACTIVE' ||
+      normalized === 'INACTIVE' ||
+      normalized === 'CLOSED'
+    ) {
       return normalized as EventStatus;
     }
 
@@ -717,7 +849,7 @@ export class CoreRepository {
       return normalized as ParticipantType;
     }
 
-    return undefined;
+    throw new BadRequestException('Tipo de participante invalido.');
   }
 
   private normalizeDate(value?: string | Date | null): Date | undefined | null {
@@ -729,22 +861,42 @@ export class CoreRepository {
       return null;
     }
 
-    return value instanceof Date ? value : new Date(value);
+    const parsed = value instanceof Date ? value : new Date(value);
+
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException('Data invalida.');
+    }
+
+    return parsed;
   }
 
   private normalizeCpf(value?: string | null) {
-    const normalized = value?.trim();
+    if (value === null) {
+      return null;
+    }
+
+    const normalized = this.normalizeText(value)?.replace(/\D/g, '');
     return normalized ? normalized : undefined;
   }
 
-  private normalizePage(value?: string) {
+  private normalizeText(value?: string | null) {
+    if (value === null) {
+      return null;
+    }
+
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  }
+
+  private normalizePage(value?: number | string) {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 1;
   }
 
-  private normalizePageSize(value?: string) {
+  private normalizePageSize(value?: number | string) {
     const parsed = Number(value);
-    if (!Number.isFinite(parsed) || !parsed || parsed < 1) {
+
+    if (!Number.isFinite(parsed) || parsed < 1) {
       return 20;
     }
 
@@ -753,17 +905,13 @@ export class CoreRepository {
 
   private buildMeta(total: number, page: number, pageSize: number) {
     const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+
     return {
       total,
       page,
       pageSize,
       totalPages,
     };
-  }
-
-  private paginateArray<T>(items: T[], page: number, pageSize: number) {
-    const start = (page - 1) * pageSize;
-    return items.slice(start, start + pageSize);
   }
 
   private buildUserWhere(query: UserListQuery): Prisma.UserWhereInput | undefined {
@@ -774,13 +922,14 @@ export class CoreRepository {
     }
 
     if (query.participantType) {
-      const participantType = this.normalizeParticipantType(query.participantType);
-      if (participantType) {
-        where.participantType = participantType;
-      }
+      where.participantType = this.normalizeParticipantType(
+        query.participantType,
+      );
     }
 
-    if (typeof query.isActive === 'string') {
+    if (typeof query.isActive === 'boolean') {
+      where.isActive = query.isActive;
+    } else if (typeof query.isActive === 'string') {
       const normalized = query.isActive.trim().toLowerCase();
       if (normalized === 'true' || normalized === '1') {
         where.isActive = true;
@@ -813,7 +962,9 @@ export class CoreRepository {
     return Object.keys(where).length > 0 ? where : undefined;
   }
 
-  private buildCourseWhere(query: CourseListQuery): Prisma.CourseWhereInput | undefined {
+  private buildCourseWhere(
+    query: CourseListQuery,
+  ): Prisma.CourseWhereInput | undefined {
     const where: Prisma.CourseWhereInput = {};
 
     if (query.status) {
@@ -840,7 +991,9 @@ export class CoreRepository {
     return Object.keys(where).length > 0 ? where : undefined;
   }
 
-  private buildEventWhere(query: EventListQuery): Prisma.EventWhereInput | undefined {
+  private buildEventWhere(
+    query: EventListQuery,
+  ): Prisma.EventWhereInput | undefined {
     const where: Prisma.EventWhereInput = {};
 
     if (query.status) {
@@ -864,71 +1017,13 @@ export class CoreRepository {
     return Object.keys(where).length > 0 ? where : undefined;
   }
 
-  private filterMockUsers(query: UserListQuery) {
-    return [mockUser].filter((item) => {
-      if (query.role && item.role !== this.normalizeUserRole(query.role)) {
-        return false;
-      }
-      if (query.search) {
-        const search = query.search.trim().toLowerCase();
-        const haystack = [item.name, item.email, item.role]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(search)) return false;
-      }
-      return true;
-    });
-  }
-
-  private filterMockCourses(query: CourseListQuery) {
-    return mockCourses.filter((item) => {
-      if (query.status && item.status !== this.normalizeCourseStatus(query.status)) {
-        return false;
-      }
-      if (query.type && (!('type' in item) || item.type !== this.normalizeCourseType(query.type))) {
-        return false;
-      }
-      if (query.search) {
-        const search = query.search.trim().toLowerCase();
-        const haystack = [item.title, item.slug, item.description]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(search)) return false;
-      }
-      return true;
-    });
-  }
-
-  private filterMockEvents(query: EventListQuery) {
-    return mockEvents.filter((item) => {
-      if (query.status && item.status !== this.normalizeEventStatus(query.status)) {
-        return false;
-      }
-      if (query.search) {
-        const search = query.search.trim().toLowerCase();
-        const haystack = [item.title, item.slug, item.linkId, item.description]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(search)) return false;
-      }
-      return true;
-    });
-  }
-
   private async resolveCreatorId(explicitId?: string) {
     if (explicitId) {
       return explicitId;
     }
 
-    if (!this.corePrisma) {
-      return mockUser.id;
-    }
-
-    const creator = await this.runCore('resolveCreatorId', () =>
-      this.corePrisma!.user.findFirst({
+    const creator = await this.runCore('resolveCreatorId', (prisma) =>
+      prisma.user.findFirst({
         where: {
           role: {
             in: ['SUPER_ADMIN', 'ADMIN'],
@@ -939,10 +1034,17 @@ export class CoreRepository {
       }),
     );
 
-    if (creator?.id) {
-      return creator.id;
+    if (!creator?.id) {
+      throw new NotFoundException(
+        'Nenhum usuario ADMIN ou SUPER_ADMIN encontrado para createdById.',
+      );
     }
 
-    throw new Error('Nenhum usuario ADMIN/SUPER_ADMIN encontrado para createdById.');
+    return creator.id;
+  }
+
+  private serializeUser(user: CoreUser) {
+    const { passwordHash: _passwordHash, ...safeUser } = user;
+    return safeUser;
   }
 }

@@ -56,6 +56,21 @@ Use este fluxo para subir um banco novo do zero e validar o core:
 Atalho principal: `npm run db:core:setup`.
 Verificacao de drift: `npm run check:core:drift`.
 
+## Login local
+
+Para validar o fluxo ponta a ponta sem mocks, siga este caminho:
+
+1. Defina `CORE_DATABASE_URL` e rode `npm run db:core:setup`.
+2. Inicie a API com `npm run start:dev`.
+3. Inicie o frontend em `linkDeCadastro-V2` com `npm run dev`.
+4. Faça login com `DEV_ADMIN_EMAIL` e `DEV_ADMIN_PASSWORD` do `.env` da API.
+
+Observacoes operacionais:
+
+- a API aceita `APP_ORIGIN`, `NEXT_PUBLIC_FRONTEND_URL` ou `FRONTEND_URL` para CORS
+- o readiness oficial continua em `/v2/health/ready`
+- se o login falhar, confira se o seed criou o admin e se o navegador aceitou o cookie `v2_refresh_token`
+
 Observacao importante:
 
 - a migration de `migrations/core/001_create_core_basics.ts` esta alinhada ao schema de `prisma/core/schema.prisma`

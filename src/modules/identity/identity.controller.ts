@@ -12,6 +12,7 @@ import type { Request, Response } from 'express';
 import { AuthGuard } from './auth.guard';
 import { CurrentUser } from './current-user.decorator';
 import { IdentityService } from './identity.service';
+import { LoginDto } from './dto/login.dto';
 
 @Controller('v2/auth')
 export class IdentityController {
@@ -19,7 +20,7 @@ export class IdentityController {
 
   @Post('login')
   async login(
-    @Body() body: { email: string; password?: string },
+    @Body() body: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
     const session = await this.identityService.login(body.email, body.password);

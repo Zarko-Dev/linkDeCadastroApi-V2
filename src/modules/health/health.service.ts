@@ -54,20 +54,28 @@ export class HealthService {
       'CORE_DATABASE_URL',
       'JWT_ACCESS_SECRET',
       'JWT_REFRESH_SECRET',
-      'APP_ORIGIN',
     ];
     const missing = required.filter((key) => {
       const value = this.configService.get<string>(key);
       return !value || !value.trim();
     });
+    const frontendOrigin =
+      this.configService.get<string>('APP_ORIGIN') ||
+      this.configService.get<string>('NEXT_PUBLIC_FRONTEND_URL') ||
+      this.configService.get<string>('FRONTEND_URL');
 
     return {
-      ok: missing.length === 0,
+      ok: missing.length === 0 && Boolean(frontendOrigin),
       ...(missing.length
         ? {
             detail: 'Variaveis obrigatorias ausentes para readiness.',
             missing,
           }
+        : !frontendOrigin
+          ? {
+              detail:
+                'Variavel de origem do front ausente. Defina APP_ORIGIN ou NEXT_PUBLIC_FRONTEND_URL.',
+            }
         : {}),
     };
   }

@@ -5,6 +5,7 @@ import type {
   UserListQueryDto,
   UserUpdateDto,
 } from '../core/dto';
+import type { SessionUser } from '../identity/token.service';
 
 @Injectable()
 export class UsersService {
@@ -14,8 +15,9 @@ export class UsersService {
     return this.coreRepository.listUsers(query);
   }
 
-  getMe(email: string) {
-    return this.coreRepository.getMe(email);
+  async getMe(user: SessionUser) {
+    const persistedUser = await this.coreRepository.getMe(user.email);
+    return persistedUser ?? user;
   }
 
   getById(id: string) {

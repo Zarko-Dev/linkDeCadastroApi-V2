@@ -1,12 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { CHAT_PRISMA } from '../prisma/prisma.tokens';
 import type {
-  PrismaClient as ChatPrismaClient,
   ConversationStatus,
   MessageDirection,
   MessageStatus,
+  PrismaClient as ChatPrismaClient,
 } from '../generated/chat-client';
-import { mockConversations } from '../modules/shared/v2-data';
 
 const DEFAULT_WORKSPACE_ID = '000000000000000000000000';
 const DEFAULT_CHANNEL_ID = '000000000000000000000000';
@@ -34,20 +38,16 @@ export class ChatRepository {
   }
 
   async listConversations() {
-    if (this.chatPrisma?.whatsAppConversation?.findMany) {
+    return this.runChat('listConversations', async (prisma) => {
       const [items, total] = await Promise.all([
-        this.chatPrisma.whatsAppConversation.findMany({
+        prisma.whatsAppConversation.findMany({
           orderBy: { updatedAt: 'desc' },
         }),
-        this.chatPrisma.whatsAppConversation.count(),
+        prisma.whatsAppConversation.count(),
       ]);
-      return { items, meta: { total } };
-    }
 
-    return {
-      items: mockConversations,
-      meta: { total: mockConversations.length },
-    };
+      return { items, meta: { total } };
+    });
   }
 
   async saveConversation(input: {
@@ -58,13 +58,13 @@ export class ChatRepository {
     contactNumber?: string;
     status?: ConversationStatus;
   }) {
-    if (this.chatPrisma?.whatsAppConversation?.create) {
-      const existing = await this.chatPrisma.whatsAppConversation.findFirst({
+    return this.runChat('saveConversation', async (prisma) => {
+      const existing = await prisma.whatsAppConversation.findFirst({
         where: { externalThreadId: input.externalThreadId },
       });
 
       if (existing) {
-        return this.chatPrisma.whatsAppConversation.update({
+        return prisma.whatsAppConversation.update({
           where: { id: existing.id },
           data: {
             status: input.status ?? existing.status,
@@ -72,7 +72,7 @@ export class ChatRepository {
         });
       }
 
-      return this.chatPrisma.whatsAppConversation.create({
+      return prisma.whatsAppConversation.create({
         data: {
           workspaceId: input.workspaceId,
           channelId: input.channelId,
@@ -80,17 +80,7 @@ export class ChatRepository {
           status: input.status ?? 'OPEN',
         },
       });
-    }
-
-    return {
-      id: `conv_${Date.now()}`,
-      workspaceId: input.workspaceId,
-      channelId: input.channelId,
-      externalThreadId: input.externalThreadId,
-      status: input.status ?? 'OPEN',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    });
   }
 
   async saveMessage(input: {
@@ -105,8 +95,8 @@ export class ChatRepository {
     body?: string | null;
     mediaUrl?: string | null;
   }) {
-    if (this.chatPrisma?.whatsAppMessage?.create) {
-      return this.chatPrisma.whatsAppMessage.create({
+    return this.runChat('saveMessage', (prisma) =>
+      prisma.whatsAppMessage.create({
         data: {
           workspaceId: input.workspaceId,
           channelId: input.channelId,
@@ -115,19 +105,12 @@ export class ChatRepository {
           providerMessageId: input.providerMsgId,
           direction: input.direction,
           kind: input.kind,
-        status: (input.status as MessageStatus) ?? 'RECEIVED',
+          status: (input.status as MessageStatus) ?? 'RECEIVED',
           body: input.body ?? null,
           mediaUrl: input.mediaUrl ?? null,
         },
-      });
-    }
-
-    return {
-      id: `msg_${Date.now()}`,
-      ...input,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+      }),
+    );
   }
 
   async saveWebhookEvent(payload: Record<string, unknown>) {
@@ -144,7 +127,8 @@ export class ChatRepository {
     let saved = 0;
 
     for (const message of rawMessages) {
-      const providerUid = message.remoteJid ?? message.sender ?? message.number ?? 'unknown';
+      const providerUid =
+        message.remoteJid ?? message.sender ?? message.number ?? 'unknown';
       const contactNumber = this.normalizePhone(providerUid);
       const kind = this.mapKind(message.contentType ?? 'text');
       const direction = message.fromMe ? 'OUTBOUND' : 'INBOUND';
@@ -178,6 +162,47 @@ export class ChatRepository {
       event: eventName,
       saved,
     };
+  }
+
+  private async runChat<T>(
+    action: string,
+    operation: (prisma: ChatPrismaClient) => Promise<T>,
+  ): Promise<T> {
+    const prisma = this.requireChat();
+
+    try {
+      return await operation(prisma);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      if (
+        [
+          "can't reach database server",
+          'connection refused',
+          'connection terminated',
+          'server selection timeout',
+          'timed out',
+        ].some((fragment) => message.toLowerCase().includes(fragment))
+      ) {
+        throw new ServiceUnavailableException(
+          'Banco de chat indisponivel no momento.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        `Falha ao processar ${action} no dominio de chat.`,
+      );
+    }
+  }
+
+  private requireChat() {
+    if (!this.chatPrisma) {
+      throw new ServiceUnavailableException(
+        'Banco de chat indisponivel ou nao configurado.',
+      );
+    }
+
+    return this.chatPrisma;
   }
 
   private extractMessages(payload: Record<string, unknown>) {
@@ -225,9 +250,18 @@ export class ChatRepository {
 
     const text =
       (content.conversation as string | undefined) ??
-      ((content.extendedTextMessage as Record<string, unknown> | undefined)?.text as string | undefined) ??
-      ((content.imageMessage as Record<string, unknown> | undefined)?.caption as string | undefined) ??
-      ((content.videoMessage as Record<string, unknown> | undefined)?.caption as string | undefined) ??
+      (
+        (content.extendedTextMessage as Record<string, unknown> | undefined)
+          ?.text as string | undefined
+      ) ??
+      (
+        (content.imageMessage as Record<string, unknown> | undefined)
+          ?.caption as string | undefined
+      ) ??
+      (
+        (content.videoMessage as Record<string, unknown> | undefined)
+          ?.caption as string | undefined
+      ) ??
       null;
 
     const contentType = this.detectContentType(content);
@@ -240,11 +274,17 @@ export class ChatRepository {
       undefined;
 
     return {
-      id: (key.id as string | undefined) ?? (message.id as string | undefined) ?? undefined,
+      id:
+        (key.id as string | undefined) ??
+        (message.id as string | undefined) ??
+        undefined,
       remoteJid,
       sender: (message.sender as string | undefined) ?? undefined,
       number: (message.number as string | undefined) ?? undefined,
-      pushName: (message.pushName as string | undefined) ?? (message.name as string | undefined) ?? undefined,
+      pushName:
+        (message.pushName as string | undefined) ??
+        (message.name as string | undefined) ??
+        undefined,
       fromMe: Boolean(key.fromMe ?? message.fromMe),
       contentType,
       text,

@@ -15,7 +15,7 @@ import { AuthGuard } from '../identity/auth.guard';
 import { Roles } from '../identity/roles.decorator';
 import { RolesGuard } from '../identity/roles.guard';
 import type { SessionUser } from '../identity/token.service';
-import type { UserCreateDto, UserListQueryDto, UserUpdateDto } from '../core/dto';
+import { UserCreateDto, UserListQueryDto, UserUpdateDto } from '../core/dto';
 
 @Controller('v2/users')
 export class UsersController {
@@ -31,7 +31,7 @@ export class UsersController {
   @UseGuards(AuthGuard)
   @Get('me')
   me(@CurrentUser() user: SessionUser) {
-    return this.usersService.getMe(user.email);
+    return this.usersService.getMe(user);
   }
 
   @UseGuards(AuthGuard, RolesGuard)

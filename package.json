@@ -12,7 +12,7 @@
     "core:deploy:preflight": "node scripts/check-core-deploy-env.cjs",
     "core:deploy:status": "npm run core:deploy:preflight && npm run knex:status:core",
     "start": "node dist/main.js",
-    "start:dev": "tsx watch src/main.ts",
+    "start:dev": "node -r ts-node/register -r tsconfig-paths/register src/main.ts",
     "lint": "tsc --noEmit -p tsconfig.json",
     "db:core:setup": "npm run prisma:generate:core && npm run knex:migrate:core && npm run seed:core",
     "check:core:drift": "tsx src/scripts/check-core-schema-drift.ts",
@@ -44,6 +44,8 @@
     "@types/knex": "^0.16.1",
     "@types/node": "^22.10.7",
     "prisma": "^6.19.0",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
     "tsx": "^4.20.5",
     "typescript": "^5.7.3"
   }
